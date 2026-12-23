@@ -18,11 +18,51 @@ globalThis.SpaceAudio = class SpaceAudio {
     this.bars = [0, 1, 2, 3, 0, 1, 3, 3];
   }
 
-  unlock() {
-    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Context) return;
+  // Request media playback for the match only. Older Safari versions may
+  // expose Web Audio without exposing the page's audio session.
+  setPlayback(active) {
     try {
-      if (!this.ctx) {
+      const session = globalThis.navigator?.audioSession;
+      if (!session) return;
+      if (active && !this.muted) {
+        if (session.type === 'auto') {
+          session.type = 'playback';
+          this.ownsSession = true;
+        }
+      } else if (this.ownsSession) {
+        if (session.type === 'playback') session.type = 'auto';
+        this.ownsSession = false;
+      }
+    } catch {
+      // An unsupported session type must not disable Web Audio.
+    }
+  }
+
+  get needsGesture() {
+    return !!this.attempted && !this.muted && this.ctx?.state !== 'running';
+  }
+
+  _stateChanged() {
+    if (this.ctx?.state === 'running') {
+      this._updateWind();
+      if (this.pendingCue) {
+        const cue = this.pendingCue;
+        this.pendingCue = null;
+        this.play(cue);
+      }
+    } else {
+      this.setDrive(false);
+    }
+    this.onStateChange?.();
+  }
+
+  unlock() {
+    if (this.muted || this.ctx?.state === 'running') return;
+    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    this.attempted = true;
+    try {
+      if (!Context) return;
+      if (!this.ctx || this.ctx.state === 'closed') {
         const ctx = new Context();
         this.master = ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 0.75;
@@ -30,17 +70,37 @@ globalThis.SpaceAudio = class SpaceAudio {
         this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        this.drive = this.wind = null;
+        this.lastBite = -Infinity;
+        this.lastCue = {};
         this.ctx = ctx;
-        this._updateWind();
+        ctx.onstatechange = () => {
+          if (ctx === this.ctx) this._stateChanged();
+        };
       }
-      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      const ctx = this.ctx;
+      if (ctx.state !== 'running') {
+        // Do both synchronously in the user gesture, including on touchend.
+        // Safari can also report "interrupted" after a call or screen lock.
+        ctx.resume().catch(() => this.onStateChange?.());
+        const prime = ctx.createBufferSource();
+        prime.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        prime.connect(this.master);
+        prime.start(0);
+      }
     } catch {
       // Audio may be unavailable in a restricted browser.
+    } finally {
+      this._stateChanged();
     }
   }
 
   setMuted(value) {
     this.muted = !!value;
+    if (this.muted) {
+      this.pendingCue = null;
+      this.setPlayback(false);
+    }
     if (!this.ctx) return;
     this.master.gain.setTargetAtTime(this.muted ? 0 : 0.75, this.ctx.currentTime, 0.008);
     this._updateWind();
@@ -56,7 +116,7 @@ globalThis.SpaceAudio = class SpaceAudio {
   _updateWind() {
     if (!this.ctx || this.ctx.state === 'closed') return;
     const t = this.ctx.currentTime;
-    if (this.boosting && !this.muted) {
+    if (this.boosting && !this.muted && this.ctx.state === 'running') {
       if (this.wind) return;
       const source = this.ctx.createBufferSource();
       const filter = this.ctx.createBiquadFilter();
@@ -168,6 +228,12 @@ globalThis.SpaceAudio = class SpaceAudio {
 
   play(kind) {
     if (!this.ctx || this.muted || this.ctx.state === 'closed') return;
+    if (this.ctx.state !== 'running') {
+      // Keep one introductory cue, never a backlog of pickups or dashes.
+      if (kind === 'start' || kind === 'resume') this.pendingCue = kind;
+      if (kind === 'pause' || kind === 'finish' || kind === 'win') this.pendingCue = null;
+      return;
+    }
     const t = this.ctx.currentTime;
     if (this.cooldown[kind]) {
       if (t - this.lastCue[kind] < this.cooldown[kind]) return;

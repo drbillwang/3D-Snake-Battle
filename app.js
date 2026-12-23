@@ -82,6 +82,7 @@
     clearInput();
     audio.setBoost(false);
     audio.setDrive(false);
+    if (mode === 'menu' || mode === 'paused') audio.setPlayback(false);
     pending = 0;
     lastTime = performance.now();
     stale = true;
@@ -94,7 +95,7 @@
       $(key+'Info').hidden = key !== next;
     }
     $('best').textContent = records[next];
-    audio.play('click');
+    clickSound();
   }
 
   function saveScore() {
@@ -106,6 +107,7 @@
 
   function start() {
     if (!renderer || guide.open || rotateRequired) return;
+    enableGameAudio();
     if (scoreboard.open) scoreboard.close();
     saveScore();
     world = new SpaceGame.World(undefined,variant);
@@ -182,6 +184,7 @@
 
   function resume() {
     if (mode !== 'paused' || !renderer || rotateRequired) return;
+    enableGameAudio();
     scoreboard.close();
     changeMode('playing');
     audio.play('resume');
@@ -193,7 +196,7 @@
     world = null;
     renderer?.reset();
     changeMode('menu');
-    audio.play('click');
+    clickSound();
   }
 
   function icon(id, symbol, title, shortcut) {
@@ -203,21 +206,38 @@
     btn.querySelector('use').setAttribute('href','#' + symbol);
   }
   function soundIcons() {
-    icon('sound', audio.muted ? 'sound-off' : 'sound-on', audio.muted ? t('Unmute','取消静音') : t('Mute','静音'), 'M');
+    const retry = audio.needsGesture;
+    const action = retry ? t('Tap to enable sound','点按恢复声音') :
+      audio.muted ? t('Unmute','取消静音') : t('Mute','静音');
+    icon('sound', audio.muted || retry ? 'sound-off' : 'sound-on', action, 'M');
+    $('sound').classList.toggle('retry', retry);
 
     icon('music', music ? 'music-on' : 'music-off', music ? t('Music off','关闭音乐') : t('Music on','开启音乐'), 'N');
     $('music').setAttribute('aria-pressed', String(music));
   }
+  audio.onStateChange = soundIcons;
+  function enableGameAudio() {
+    if (touch) audio.setPlayback(true);
+    audio.unlock();
+  }
+  function clickSound() {
+    audio.unlock();
+    audio.play('click');
+  }
   function mute() {
-    audio.setMuted(!audio.muted);
+    if (!audio.needsGesture) audio.setMuted(!audio.muted);
+    if (!audio.muted) {
+      if (mode === 'playing') enableGameAudio();
+      else audio.unlock();
+      audio.play('resume');
+    }
     soundIcons();
-    if (!audio.muted) audio.play('click');
   }
   function toggleMusic() {
     music = !music;
     if (!music) audio.setDrive(false);
     soundIcons();
-    audio.play('click');
+    clickSound();
   }
   const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement;
   const root = document.documentElement;
@@ -242,7 +262,6 @@
 
   function onClick(btn, fn) {
     btn.addEventListener('click', () => {
-      audio.unlock();
       btn.blur();
       fn();
     });
@@ -258,9 +277,16 @@
   onClick($('pause'),pause);
   onClick($('again'),start);
   onClick($('resume'),resume);
+  // Keep audio activation inside a real touch event, even if Safari delays
+  // the synthetic click. The click still owns starting/resuming the match.
+  for (const btn of [$('start'), $('again'), $('resume')]) {
+    btn.addEventListener('touchend', () => {
+      if (touch && !rotateRequired && renderer) enableGameAudio();
+    }, { passive: true });
+  }
   onClick($('back'),back);
-  onClick($('help'),() => { audio.play('click'); guide.showModal(); });
-  const closeHelp = () => { audio.play('click'); guide.close(); };
+  onClick($('help'),() => { clickSound(); guide.showModal(); });
+  const closeHelp = () => { clickSound(); guide.close(); };
   onClick($('understood'),closeHelp);
   onClick(guide.querySelector('.dismiss'),closeHelp);
   scoreboard.addEventListener('cancel',e => {
@@ -273,7 +299,7 @@
       color = btn.style.getPropertyValue('--swatch').trim();
       for (const option of swatches) option.setAttribute('aria-pressed',String(option === btn));
       stale = true;
-      audio.play('click');
+      clickSound();
     });
   }
 
@@ -304,6 +330,7 @@
       if (!touch || rotateRequired || mode !== 'playing' || !world.player.alive) return;
       if ((isStick ? stickPointer : boostPointer) !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault();
+      if (audio.needsGesture) enableGameAudio();
       control.setPointerCapture(e.pointerId);
       control.classList.toggle('pressed',true);
       if (isStick) {
@@ -314,6 +341,9 @@
         boostPointer = e.pointerId;
       }
     });
+    control.addEventListener('touchend', () => {
+      if (mode === 'playing' && audio.needsGesture) enableGameAudio();
+    }, { passive: true });
     for (const event of ['pointerup','pointercancel','lostpointercapture']) {
       control.addEventListener(event,e => {
         if (isStick && e.pointerId === stickPointer) resetStick();
@@ -368,7 +398,6 @@
       return;
     }
     if (code === 'Enter' && e.target instanceof HTMLButtonElement) return;
-    audio.unlock();
     if (code === 'KeyM') mute();
     else if (code === 'KeyN') toggleMusic();
     else if (code === 'KeyF' && !$('full').hidden) fullscreen();

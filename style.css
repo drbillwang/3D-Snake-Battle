@@ -58,6 +58,7 @@ header {
 .iconbtn { width: 3rem; height: 3rem; min-width: 35px; min-height: 35px; }
 .iconbtn:hover, .secondary:hover { background: #1b315b; border-color: var(--cyan); }
 #music[aria-pressed="false"] { color: var(--dim); }
+#sound.retry { color: #ffcf5b; border-color: currentColor; }
 .record { gap: .65em; margin-right: .92rem; font-weight: 600; color: #e7eaff; text-shadow: 0 1px 7px #000; }
 .record .icon { color: #ffcf5b; filter: drop-shadow(0 0 4px #ff8c00a6); }
 strong, b { font: 800 1.38em/1 var(--digits); color: white; font-variant-numeric: tabular-nums; }

@@ -10,6 +10,7 @@ Open the game link above. Select **English** or **中文** at the top right of t
 
 - **Phone or tablet** — Rotate to landscape and tap **Play**. Slide the left stick sideways to steer. Push farther to turn faster and release to straighten out. Tap the lightning button on the right to dash or hold it to boost. Both thumbs can work together. Rotating to portrait pauses the round. Turn back and tap **Resume** when ready.
 - **Computer** — Press Enter to play. Steer with A/D or ←/→. Tap Shift or Space to dash, or hold to keep boosting. The keyboard works independently of window size.
+- **Sound** — Tap Play to start the soundtrack and effects. If the speaker turns yellow after an interruption, tap it to retry. The music note toggles the soundtrack separately.
 
 - **Score Rush** is the default. Race for the highest score in 3 minutes. All points double in the last 30 seconds. Watch the clock, rank and gap to first place. More KOs break a points tie. Choose **Play again** or press Enter for another round.
 - **Endless** has no timer. Keep growing and collecting points until you choose to leave. Each mode tracks its own best score until you reload or close the page.
@@ -29,6 +30,7 @@ Your snake moves automatically. Each round starts with 10–20 randomly placed r
 
 - **手机和平板** — 横屏后点「开始游戏」。左手左右拖动摇杆，推得越远转得越快，松手直行。右手轻点闪电键冲刺，长按持续加速。两手可以同时操作。转到竖屏会自动暂停，转回横屏后点「继续游戏」。
 - **电脑** — 按 Enter 开始，用 A/D 或左右方向键转向，点按 Shift 冲刺，长按加速。
+- **声音** — 点「开始游戏」启动音乐和音效。如果声音中断后右上角的喇叭变黄，点一下就能重试。音符键可单独开关背景音乐。
 
 主菜单右上角可以选择 **English** 或 **中文**。重开一局会沿用当前语言，刷新页面后恢复英文。
 

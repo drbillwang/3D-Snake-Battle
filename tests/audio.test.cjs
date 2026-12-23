@@ -7,7 +7,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '..', 'audio.js'), 'utf8');
 
 // Record Web Audio scheduling without a sound card, browser or timers.
-function harness(Context) {
+function harness(Context, options = {}) {
   const voices = [];
   class Param {
     setValueAtTime(value, t) { assert.ok(Number.isFinite(value) && t >= 0); }
@@ -28,20 +28,96 @@ function harness(Context) {
   class FakeContext {
     sampleRate = 44100;
     currentTime = 0;
-    state = 'running';
+    state = options.state || 'running';
+    attempts = 0;
+    resume() {
+      this.attempts++;
+      if (this.attempts <= options.denials) return Promise.reject(Error('blocked'));
+      return Promise.resolve().then(() => {
+        this.state = 'running';
+        this.onstatechange();
+      });
+    }
     destination = new Node();
     createGain() { return new Node(); }
     createBufferSource() { return new Node(); }
     createOscillator() { return new Node(); }
     createBiquadFilter() { return new Node(); }
-    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBuffer(ch, len) { return { length: len, getChannelData: () => new Float32Array(len) }; }
   }
-  const sandbox = { AudioContext: Context === undefined ? FakeContext : Context };
+  const sandbox = { AudioContext: Context === undefined ? FakeContext : Context, navigator: options.navigator };
   vm.runInNewContext(source, sandbox);
   const audio = new sandbox.SpaceAudio();
-  audio.unlock();
+  if (!options.defer) audio.unlock();
   return { audio, voices };
 }
+
+test('touch activation retries a denied start, then plays music, pickups and dash without a backlog', async () => {
+  const session = { type: 'auto' };
+  const { audio, voices } = harness(undefined, {
+    navigator: { audioSession: session }, state: 'suspended', denials: 1, defer: true
+  });
+  assert.equal(audio.needsGesture, false);
+  audio.setPlayback(true);
+  assert.equal(session.type, 'playback');
+  audio.unlock();
+  audio.play('start');
+  await Promise.resolve();
+  assert.equal(audio.needsGesture, true);
+  for (let i = 0; i < 30; i++) {
+    audio.play('eat');
+    audio.play('dash');
+    audio.setDrive(true);
+  }
+  assert.equal(voices.length, 1);
+  assert.equal(voices[0].buffer.length, 1);
+  audio.unlock();
+  await Promise.resolve();
+  assert.equal(audio.needsGesture, false);
+  assert.equal(voices.length, 2 + 5); // two silent primes and one opening chord
+  audio.unlock();
+  assert.equal(audio.ctx.attempts, 2);
+  audio.play('eat');
+  audio.play('dash');
+  assert.equal(voices.length, 12);
+  audio.setDrive(true);
+  assert.ok(audio.drive);
+  audio.setMuted(true);
+  assert.equal(session.type, 'auto');
+});
+
+test('Safari interruption, manual mute and context replacement keep audio recoverable', async () => {
+  const { audio } = harness();
+  const ctx = audio.ctx;
+  audio.setDrive(true);
+  ctx.state = 'interrupted';
+  ctx.onstatechange();
+  assert.equal(audio.drive, null);
+  assert.ok(audio.needsGesture);
+  audio.setMuted(true);
+  audio.unlock();
+  assert.equal(ctx.attempts, 0);
+  audio.setMuted(false);
+  audio.unlock();
+  await Promise.resolve();
+  assert.equal(ctx.attempts, 1);
+  audio.setBoost(true);
+  const oldWind = audio.wind;
+  ctx.state = 'closed';
+  ctx.onstatechange();
+  audio.unlock();
+  assert.notEqual(audio.ctx, ctx);
+  assert.ok(audio.wind && audio.wind !== oldWind);
+  assert.equal(audio.needsGesture, false);
+});
+
+test('unsupported audio session settings leave Web Audio usable', () => {
+  const session = { get type() { return 'auto'; }, set type(v) { throw Error('unsupported'); } };
+  const { audio, voices } = harness(undefined, { navigator: { audioSession: session } });
+  audio.setPlayback(true);
+  audio.play('eat');
+  assert.equal(voices.length, 2);
+});
 
 test('no audio API or blocked audio does not break gameplay', () => {
   for (const Context of [null, class { constructor() { throw Error('blocked'); } }]) {

@@ -96,6 +96,7 @@ function harness(...seeds) {
   let frame, now = 0, round, cameraHeading;
   const cues = [];
   const sandbox = vm.createContext({
+    navigator: options.navigator, AudioContext: options.AudioContext,
     document, window, console, cues, seeds, HTMLButtonElement: Element, performance: {now: () => now},
     requestAnimationFrame: fn => { frame = fn; },
     SpaceRenderer: class {
@@ -121,6 +122,53 @@ function harness(...seeds) {
     click: id => byId(id).dispatch('click'), mode: () => document.body.dataset.mode, round: () => round
   };
 }
+
+test('phone audio starts on touch, retries on the controls and respects the speaker toggle', () => {
+  const session = { type: 'auto' };
+  let ctx, attempts = 0;
+  class AudioContext {
+    constructor() { ctx = this; assert.equal(session.type, 'playback'); }
+    state = 'suspended';
+    sampleRate = 44100;
+    createBuffer() { return { getChannelData: () => [] }; }
+    createBufferSource() { return { connect() {}, start() {} }; }
+    createGain() { return { gain: { setTargetAtTime() {} }, connect() {} }; }
+    resume() {
+      if (++attempts >= 3) this.state = 'running';
+      return Promise.resolve();
+    }
+  }
+  const ui = harness({ touch: true, navigator: { audioSession: session }, AudioContext });
+  assert.equal(ctx, undefined);
+  ui.byId('start').dispatch('touchend');
+  assert.equal(attempts, 1);
+  assert.equal(ui.mode(), 'menu');
+  ui.click('start');
+  assert.equal(ui.byId('sound')['aria-label'], 'Tap to enable sound');
+  ui.pointer('joystick','pointerdown',1);
+  ui.pointer('joystick','pointerup',1);
+  assert.equal(attempts, 3);
+  assert.equal(ui.byId('sound')['aria-label'], 'Mute');
+  ctx.state = 'interrupted';
+  ctx.onstatechange();
+  ui.click('sound');
+  assert.equal(attempts, 4);
+  assert.equal(ui.byId('sound')['aria-label'], 'Mute');
+  ui.click('sound');
+  ctx.state = 'interrupted';
+  ctx.onstatechange();
+  ui.byId('touchBoost').dispatch('touchend');
+  assert.equal(attempts, 4);
+  assert.equal(session.type, 'auto');
+  ui.click('sound');
+  assert.equal(attempts, 5);
+  ui.window.dispatch('blur');
+  assert.equal(session.type, 'auto');
+  ctx.state = 'interrupted';
+  ui.click('resume');
+  assert.equal(attempts, 6);
+  assert.equal(session.type, 'playback');
+});
 
 test('instructions, keyboard steering, boost, pause, resume and restart', () => {
   const ui = harness();
