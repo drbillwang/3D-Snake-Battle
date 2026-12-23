@@ -8,6 +8,11 @@
   const labels = [];
   const fixedStep = 1 / 60;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const coarsePointer = window.matchMedia('(pointer: coarse)');
+  const portrait = window.matchMedia('(orientation: portrait)');
+  const stick = $('joystick'), thumb = $('thumb'), boostButton = $('touchBoost');
+  let touch = false, rotateRequired = false, touchSteer = 0;
+  let stickPointer = null, boostPointer = null;
   let mode = 'menu', color = '#29f4ff', world = null, renderer;
   const records = { rush: 0, endless: 0 };
   let variant = 'rush', elapsed = 0, lastTime = 0, pending = 0;
@@ -42,8 +47,31 @@
     if (!renderer) $('message').textContent = graphicsError();
   }
   function graphicsError() {
-    return t('Could not start 3D graphics. Open index.html in a desktop browser with WebGL 2.',
-      '无法初始化 3D 场景。请用支持 WebGL 2 的电脑浏览器打开 index.html。');
+    return t('Could not start 3D graphics. Open this page in a browser with WebGL 2.',
+      '无法初始化 3D 场景。请用支持 WebGL 2 的浏览器打开游戏。');
+  }
+
+  function resetStick() {
+    stickPointer = null;
+    touchSteer = 0;
+    thumb.style.transform = '';
+    stick.setAttribute('aria-valuenow','0');
+    stick.classList.toggle('pressed',false);
+  }
+
+  function resetBoost() {
+    boostPointer = null;
+    boostButton.classList.toggle('pressed',false);
+  }
+
+  function clearInput() {
+    held.clear();
+    boostTap = false;
+    const left = stickPointer, right = boostPointer;
+    resetStick();
+    resetBoost();
+    if (left !== null && stick.hasPointerCapture(left)) stick.releasePointerCapture(left);
+    if (right !== null && boostButton.hasPointerCapture(right)) boostButton.releasePointerCapture(right);
   }
 
   function changeMode(next) {
@@ -51,8 +79,7 @@
     document.body.dataset.mode = mode;
     $('home').hidden = mode !== 'menu';
     $('hud').hidden = $('pause').hidden = mode !== 'playing';
-    held.clear();
-    boostTap = false;
+    clearInput();
     audio.setBoost(false);
     audio.setDrive(false);
     pending = 0;
@@ -78,7 +105,7 @@
   }
 
   function start() {
-    if (!renderer || guide.open) return;
+    if (!renderer || guide.open || rotateRequired) return;
     if (scoreboard.open) scoreboard.close();
     saveScore();
     world = new SpaceGame.World(undefined,variant);
@@ -140,7 +167,8 @@
       audio.play('pause');
       $('statusline').textContent = variant === 'rush' ? t('SCORE RUSH','限时积分赛') + '  ·  ' + clockText() : t('ENDLESS','无限模式');
       $('resultTitle').textContent = t('Paused','游戏暂停');
-      $('reason').textContent = t('Press Esc to resume','按 Esc 继续游戏');
+      $('reason').textContent = touch ? t('Tap Resume to continue','轻点「继续游戏」返回赛场') :
+        t('Press Esc to resume','按 Esc 继续游戏');
     }
     $('total').textContent = p.score;
     $('size').textContent = p.alive ? p.body.length : '—';
@@ -153,7 +181,7 @@
   const pause = () => showStats(false);
 
   function resume() {
-    if (mode !== 'paused' || !renderer) return;
+    if (mode !== 'paused' || !renderer || rotateRequired) return;
     scoreboard.close();
     changeMode('playing');
     audio.play('resume');
@@ -250,9 +278,82 @@
   }
 
   const controlKeys = new Set(['KeyA','KeyD','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space']);
-  const accelerating = () => held.has('ShiftLeft') || held.has('ShiftRight') || held.has('Space');
+  const accelerating = () => boostPointer !== null || held.has('ShiftLeft') || held.has('ShiftRight') || held.has('Space');
+
+  // The joystick and dash button own separate contacts. Each stays active
+  // when that thumb slides outside its target or the other thumb lifts.
+  function moveStick(e) {
+    if (e.pointerId !== stickPointer) return;
+    const box = stick.getBoundingClientRect();
+    const travel = box.width * .30;
+    if (!travel) return;
+    const dx = e.clientX - box.left - box.width / 2;
+    const dy = e.clientY - box.top - box.height / 2;
+    const scale = Math.min(1, travel / Math.hypot(dx,dy));
+    const x = dx * scale, y = dy * scale;
+    thumb.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    // Ignore the slight drift that comes from resting a thumb on the stick.
+    const dead = .14;
+    touchSteer = Math.sign(x) * Math.max(0, Math.abs(x) / travel - dead) / (1-dead);
+    stick.setAttribute('aria-valuenow',String(Math.round(touchSteer * 100)));
+  }
+  for (const control of [stick,boostButton]) {
+    const isStick = control === stick;
+    control.addEventListener('contextmenu',e => e.preventDefault());
+    control.addEventListener('pointerdown',e => {
+      if (!touch || rotateRequired || mode !== 'playing' || !world.player.alive) return;
+      if ((isStick ? stickPointer : boostPointer) !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      control.setPointerCapture(e.pointerId);
+      control.classList.toggle('pressed',true);
+      if (isStick) {
+        stickPointer = e.pointerId;
+        moveStick(e);
+      } else {
+        if (!accelerating()) boostTap = true;
+        boostPointer = e.pointerId;
+      }
+    });
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+      control.addEventListener(event,e => {
+        if (isStick && e.pointerId === stickPointer) resetStick();
+        if (!isStick && e.pointerId === boostPointer) {
+          resetBoost();
+          // A tap can begin and end between two simulation ticks.
+          if (event !== 'pointerup' && !accelerating()) boostTap = false;
+        }
+      });
+    }
+  }
+  stick.addEventListener('pointermove',moveStick);
+
+  function updateDevice() {
+    // An explicit #touch link also lets hybrid devices use the touch layout.
+    const next = coarsePointer.matches || window.location?.hash === '#touch';
+    const vertical = next && portrait.matches;
+    if (touch !== next || vertical !== rotateRequired) clearInput();
+    touch = next;
+    rotateRequired = vertical;
+    document.body.dataset.touch = String(touch);
+    document.body.dataset.portrait = String(vertical);
+    $('touchControls').hidden = !touch || vertical;
+    const prompt = $('rotatePrompt');
+    if (vertical) {
+      if (mode === 'playing') pause();
+      if (!prompt.open) prompt.showModal();
+    } else if (prompt.open) prompt.close();
+    stale = true;
+  }
+  $('rotatePrompt').addEventListener('cancel',e => e.preventDefault());
+  for (const media of [coarsePointer,portrait]) {
+    if (media.addEventListener) media.addEventListener('change',updateDevice);
+    else media.addListener(updateDevice);
+  }
+  window.addEventListener('hashchange',updateDevice);
+  updateDevice();
+
   window.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.altKey || e.metaKey || guide.open || !renderer) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || guide.open || !renderer || rotateRequired) return;
     const code = e.code;
     if (mode === 'playing' && controlKeys.has(code)) {
       e.preventDefault();
@@ -301,8 +402,7 @@
       const snake = world.snakes.find(s => s.id === ev.id);
       renderer.burst(ev, snake.body);
       if (ev.id === 0) {
-        held.clear();
-        boostTap = false;
+        clearInput();
         bonusUntil = noticeUntil = impact = 0;
         $('notice').textContent = $('bonus').textContent = '';
         $('crashReason').textContent = t(snake.reasonEn, snake.reason);
@@ -341,8 +441,9 @@
   }
 
   function simulate(dt) {
-    const steer = Number(held.has('ArrowRight') || held.has('KeyD')) -
-                  Number(held.has('ArrowLeft') || held.has('KeyA'));
+    const keyboard = Number(held.has('ArrowRight') || held.has('KeyD')) -
+                     Number(held.has('ArrowLeft') || held.has('KeyA'));
+    const steer = keyboard || touchSteer;
     pending += dt;
     while (pending >= fixedStep && mode === 'playing') {
       pending -= fixedStep;
@@ -453,6 +554,12 @@
     $('speed').textContent = p.speed.toFixed(1);
     const cooldown = Math.max(0,p.dashReady-world.time);
     $('bar').style.transform = 'scaleX(' + (1-cooldown/SpaceGame.DASH_COOLDOWN) + ')';
+    if (touch) {
+      $('chargeRing').style.strokeDashoffset = String(100*cooldown/SpaceGame.DASH_COOLDOWN);
+      $('boostLabel').textContent = p.dashing ? t('Dash!','冲刺中') :
+        p.boostHeld ? t('Boost','加速中') : cooldown > 0 ? (Math.ceil(cooldown*10)/10).toFixed(1) + ' s' :
+        t('Dash','冲刺');
+    }
     $('dashState').textContent = p.dashing ? t('Dashing','冲刺中') :
       cooldown > 0 ? t('Dash in ','冲刺冷却 ') + (Math.ceil(cooldown*10)/10).toFixed(1) + ' s' :
       p.boostHeld ? t('Release, then tap to dash','松开再按冲刺') : t('Dash ready','冲刺就绪');
@@ -511,7 +618,7 @@
       if (mode === 'playing') updateHud();
       stale = false;
     } else if (mode === 'menu') {
-      if (stale || (!guide.open && !reduceMotion.matches && now-lastMenu >= 1000/32)) {
+      if (stale || (!rotateRequired && !guide.open && !reduceMotion.matches && now-lastMenu >= 1000/32)) {
         elapsed += Math.min(.07,(now-lastMenu)/1000);
         renderer.draw(null,0,elapsed,color);
         lastMenu = now;

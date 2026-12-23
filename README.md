@@ -2,16 +2,19 @@
 
 **[Play in your browser · 在线游玩](https://drbillwang.github.io/3D-Snake-Battle/)**
 
-Race 10–20 computer-controlled snakes in a neon space arena. Use a desktop browser with WebGL 2 and a keyboard. Press Enter to play, steer with A/D or ←/→, and tap Shift to dash.
+Race 10–20 computer-controlled snakes in a neon space arena. Use a phone, tablet or desktop browser with WebGL 2.
 
 ## Quick start
 
-Open `index.html` in a desktop browser with WebGL 2. Select **English** or **中文** at the top right of the main menu. Your choice stays active across rounds. Reloading the page restores English. Choose a mode and click **Play** or press Enter.
+Open the game link above. Select **English** or **中文** at the top right of the main menu. Your choice stays active across rounds. Reloading the page restores English.
 
-- **Score Rush** is the default. Race for the highest score in 3 minutes. All points double in the last 30 seconds. Watch the clock, rank and gap to first place on the right. More KOs break a points tie. Press Enter to play another round or Esc to return to the menu.
+- **Phone or tablet** — Rotate to landscape and tap **Play**. Slide the left stick sideways to steer. Push farther to turn faster and release to straighten out. Tap the lightning button on the right to dash or hold it to boost. Both thumbs can work together. Rotating to portrait pauses the round. Turn back and tap **Resume** when ready.
+- **Computer** — Press Enter to play. Steer with A/D or ←/→. Tap Shift or Space to dash, or hold to keep boosting. The keyboard works independently of window size.
+
+- **Score Rush** is the default. Race for the highest score in 3 minutes. All points double in the last 30 seconds. Watch the clock, rank and gap to first place. More KOs break a points tie. Choose **Play again** or press Enter for another round.
 - **Endless** has no timer. Keep growing and collecting points until you choose to leave. Each mode tracks its own best score until you reload or close the page.
 
-Your snake moves automatically. Steer with A/D or ←/→. Tap Shift or Space to dash, or hold to keep boosting. Each round starts with 10–20 randomly placed rivals. The counter below the map shows how many are in play out of the total for this round. Follow the first seven orbs, then watch for a rival marked **CUT-OFF**. Get ahead of it and make it hit your tail, then circle back for the orbs it drops.
+Your snake moves automatically. Each round starts with 10–20 randomly placed rivals. The counter below the map shows how many are in play out of the total for this round. Follow the first seven orbs, then watch for a rival marked **CUT-OFF**. Get ahead of it and make it hit your tail, then circle back for the orbs it drops.
 
 - Each orb adds one segment and 10 points. Collect orbs within 1.25 seconds of each other for 25 bonus points every five pickups.
 - A near miss earns 50 points and a knockout earns 100. Both reset the 2.5-second dash cooldown.
@@ -22,13 +25,16 @@ Your snake moves automatically. Steer with A/D or ←/→. Tap Shift or Space to
 
 ## 中文说明
 
-用电脑浏览器打开[游戏页面](https://drbillwang.github.io/3D-Snake-Battle/)，按 Enter 开始。用 A/D 或左右方向键转向，点按 Shift 冲刺。
+用手机、平板或电脑浏览器打开[游戏页面](https://drbillwang.github.io/3D-Snake-Battle/)。游戏需要 WebGL 2。
+
+- **手机和平板** — 横屏后点「开始游戏」。左手左右拖动摇杆，推得越远转得越快，松手直行。右手轻点闪电键冲刺，长按持续加速。两手可以同时操作。转到竖屏会自动暂停，转回横屏后点「继续游戏」。
+- **电脑** — 按 Enter 开始，用 A/D 或左右方向键转向，点按 Shift 冲刺，长按加速。
 
 主菜单右上角可以选择 **English** 或 **中文**。重开一局会沿用当前语言，刷新页面后恢复英文。
 
 在太空竞技场里和 10～20 条电脑蛇争夺彩球。蛇会自动前进，第三人称镜头从身后跟随。移动和碰撞都发生在同一块圆形平台上。
 
-## 启动
+## 电脑离线启动
 
 1. 保持文件夹完整，在 Finder 里双击 `index.html`，用支持 WebGL 2 的电脑浏览器打开，例如 Chrome 或 Safari。
 2. 在标题下选择模式，右下角选择蛇身配色。点击「开始游戏」或按 Enter。
@@ -38,7 +44,7 @@ Your snake moves automatically. Steer with A/D or ←/→. Tap Shift or Space to
 
 ## 选择模式
 
-- **限时积分赛（Score Rush，默认）**。每局 3 分钟，右侧显示剩余时间、实时排名和分差。最后 30 秒所有得分翻倍。时间到时按总分排名，同分先比淘汰数，再按场内编号排序。结算页显示前三名、你的成绩和本次打开游戏以来的最高分。按 Enter 再来一局，Esc 返回菜单。只有完成的比赛会计入最高分。
+- **限时积分赛（Score Rush，默认）**。每局 3 分钟，屏幕上方显示剩余时间、实时排名和分差。最后 30 秒所有得分翻倍。时间到时按总分排名，同分先比淘汰数，再按场内编号排序。结算页显示前三名、你的成绩和本次打开游戏以来的最高分。点「再来一局」或按 Enter 重玩。只有完成的比赛会计入最高分。
 - **无限模式（Endless）**。没有倒计时，可以一直玩。暂停后返回主菜单或重开时，游戏会记录你的得分。
 
 两种模式每局都会随机生成 10～20 条电脑蛇，加上你共 11～21 条。对手的出生点和朝向随机，开场直行路线预留了 3 秒空间。小地图下方显示在场对手数和本局对手总数。比如「18 / 20」表示还有 2 条对手蛇正在等待重生。
@@ -51,7 +57,7 @@ Your snake moves automatically. Steer with A/D or ←/→. Tap Shift or Space to
 
 看准带「截击」标记的蛇。它还在你侧前方时，按住 Shift 抢先穿过它准备横切的位置，争取让它撞上你的蛇身。如果它已经横在你前面，松开加速，顺着彩球岔路转弯脱身。每局截击的方向和时机都会变化。
 
-## 操作
+## 电脑键盘操作
 
 | 按键 | 功能 |
 | --- | --- |

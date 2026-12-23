@@ -8,6 +8,8 @@ const path = require('node:path');
 const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 function harness(...seeds) {
+  const options = typeof seeds[0] === 'object' ? seeds.shift() : {};
+  const captures = new Map(), fingers = new Set();
   const gold = [];
   const canvas = new Proxy({
     clearRect() { gold.length = 0; },
@@ -21,8 +23,17 @@ function harness(...seeds) {
       this.dataset = {};
       this.classList = { toggle() {} };
     }
-    addEventListener(type, handler) { this.listeners[type] = handler; }
-    dispatch(type, code, repeat = false) { this.listeners[type]({code, repeat, preventDefault() {}}); }
+    addEventListener(type, handler) { (this.listeners[type] ??= []).push(handler); }
+    dispatch(type, details, repeat = false) {
+      const data = typeof details === 'string' ? { code: details, repeat } : details;
+      const event = { type, currentTarget: this, preventDefault() { this.defaultPrevented = true; }, ...data };
+      for (const handler of this.listeners[type] || []) handler.call(this, event);
+      return event;
+    }
+    getBoundingClientRect() { return { left: 32, top: 208, width: 120, height: 120 }; }
+    setPointerCapture(id) { captures.set(id, this); }
+    hasPointerCapture(id) { return captures.get(id) === this; }
+    releasePointerCapture(id) { if (this.hasPointerCapture(id)) captures.delete(id); }
     querySelector() { return new Element(); }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
@@ -47,7 +58,41 @@ function harness(...seeds) {
     body: new Element(), documentElement: new Element(), getElementById: byId,
     createElement: () => new Element(), querySelectorAll: selector => selector === '[data-zh]' ? translations : []
   });
-  const window = Object.assign(new Element(), {matchMedia: () => ({matches:false})});
+  document.body.dataset.mode = html.match(/<body[^>]*data-mode="([^"]+)"/)[1];
+  const coarse = '(pointer: coarse)', portrait = '(orientation: portrait)';
+  const media = new Map();
+  function matchMedia(query) {
+    if (!media.has(query)) media.set(query, Object.assign(new Element(), { media: query, matches: false }));
+    return media.get(query);
+  }
+  function changeMedia(query, matches) {
+    const m = matchMedia(query);
+    if (m.matches === matches) return;
+    m.matches = matches;
+    m.dispatch('change', { target: m, matches, media: query });
+  }
+  matchMedia(coarse).matches = !!options.touch;
+  matchMedia(portrait).matches = !!options.portrait;
+  const window = Object.assign(new Element(), { matchMedia, location: { hash: '' } });
+
+  // Offsets are fractions of the control width and height from its centre.
+  function pointer(control, type, pointerId, x = 0, y = 0, pointerType = 'touch') {
+    const target = byId(control);
+    const rect = target.getBoundingClientRect();
+    if (type === 'pointerdown') fingers.add(pointerId);
+    if (type === 'lostpointercapture') target.releasePointerCapture(pointerId);
+    const end = ['pointerup', 'pointercancel', 'lostpointercapture'].includes(type);
+    target.dispatch(type, {
+      target, pointerId, pointerType, button: 0, buttons: end ? 0 : 1,
+      isPrimary: fingers.values().next().value === pointerId,
+      clientX: rect.left + (0.5 + x) * rect.width,
+      clientY: rect.top + (0.5 + y) * rect.height
+    });
+    if (end) {
+      target.releasePointerCapture(pointerId);
+      fingers.delete(pointerId);
+    }
+  }
   let frame, now = 0, round, cameraHeading;
   const cues = [];
   const sandbox = vm.createContext({
@@ -67,7 +112,10 @@ function harness(...seeds) {
   const step = (n=1) => { for (let i=0; i<n; i++) frame(now+=17); };
   step();
   return {
-    step, window, byId, translations, gold, cues, cameraHeading: () => cameraHeading,
+    step, window, byId, translations, gold, cues, pointer, dataset: document.body.dataset,
+    setTouch: value => changeMedia(coarse, value),
+    setPortrait: value => changeMedia(portrait, value),
+    cameraHeading: () => cameraHeading,
     key: (code, repeat) => window.dispatch('keydown',code,repeat),
     release: code => window.dispatch('keyup',code),
     click: id => byId(id).dispatch('click'), mode: () => document.body.dataset.mode, round: () => round
@@ -131,6 +179,202 @@ test('a short key tap survives between frames and music can be muted separately'
   assert.ok(!ui.round().player.boosting);
   assert.ok(!ui.byId('combo').hidden);
   assert.match(ui.byId('dashState').textContent,/Dash in/);
+});
+
+function mobileRound() {
+  const ui = harness({ touch: true });
+  ui.click('start');
+  ui.step();
+  assert.equal(ui.mode(), 'playing');
+  return ui;
+}
+
+test('a phone in portrait blocks start and resume until the player rotates back', () => {
+  const ui = harness({ touch: true, portrait: true });
+  const prompt = ui.byId('rotatePrompt');
+  assert.equal(ui.dataset.touch, 'true');
+  assert.equal(ui.dataset.portrait, 'true');
+  assert.ok(prompt.open);
+  assert.ok(prompt.dispatch('cancel').defaultPrevented);
+  assert.ok(ui.byId('touchControls').hidden);
+  ui.click('start');
+  ui.key('Enter');
+  assert.equal(ui.mode(), 'menu');
+  ui.setPortrait(false);
+  assert.ok(!prompt.open);
+  assert.ok(!ui.byId('touchControls').hidden);
+  ui.click('start');
+  ui.step();
+  ui.pointer('joystick', 'pointerdown', 1, 0.3);
+  ui.pointer('touchBoost', 'pointerdown', 2);
+  ui.step(30);
+  const w = ui.round(), time = w.time;
+  assert.ok(w.player.boosting && w.player.steer > 0);
+  ui.setPortrait(true);
+  assert.ok(prompt.open && ui.mode() === 'paused');
+  ui.click('resume');
+  ui.key('Escape');
+  ui.key('Enter');
+  ui.step(10);
+  assert.equal(w.time, time);
+  ui.setPortrait(false);
+  assert.ok(!prompt.open && ui.mode() === 'paused');
+  ui.click('resume');
+  ui.step();
+  assert.equal(ui.round(), w);
+  assert.ok(w.time > time && !w.player.steer && !w.player.boosting);
+});
+
+test('a tall desktop window keeps keyboard controls until the device switches to touch', () => {
+  const ui = harness({ portrait: true });
+  assert.equal(ui.dataset.touch, 'false');
+  assert.ok(!ui.byId('rotatePrompt').open);
+  ui.key('Enter');
+  ui.key('ArrowLeft');
+  ui.step(3);
+  assert.ok(ui.round().player.heading < 0);
+  ui.setTouch(true);
+  assert.ok(ui.byId('rotatePrompt').open && ui.mode() === 'paused');
+  ui.setTouch(false);
+  assert.ok(!ui.byId('rotatePrompt').open);
+  ui.key('Enter');
+  ui.key('KeyD');
+  ui.step();
+  assert.ok(ui.round().player.steer > 0);
+});
+
+test('the touch link enables mouse steering on a hybrid device and preserves keyboard control', () => {
+  const ui = harness();
+  ui.click('start');
+  ui.step();
+  const p = ui.round().player, stick = ui.byId('joystick');
+  assert.ok(ui.byId('touchControls').hidden);
+  ui.window.location.hash = '#touch';
+  ui.window.dispatch('hashchange');
+  assert.ok(!ui.byId('touchControls').hidden);
+  stick.getBoundingClientRect = () => ({ left: 17, top: 114, width: 84, height: 84 });
+  ui.pointer('joystick', 'pointerdown', 1, 0.35, 0, 'mouse');
+  ui.step();
+  assert.equal(p.steer, 1);
+  ui.key('KeyA');
+  ui.step();
+  assert.equal(p.steer, -1);
+  ui.release('KeyA');
+  ui.step();
+  assert.equal(p.steer, 1);
+  ui.window.location.hash = '';
+  ui.window.dispatch('hashchange');
+  ui.step();
+  assert.ok(ui.byId('touchControls').hidden && !stick.hasPointerCapture(1) && !p.steer);
+});
+
+test('the joystick responds proportionally to horizontal travel and recenters on release', () => {
+  const ui = mobileRound(), p = ui.round().player;
+  const stick = ui.byId('joystick'), thumb = ui.byId('thumb');
+  ui.pointer('joystick', 'pointerdown', 8, 0.01, -0.25);
+  ui.step();
+  assert.equal(p.steer, 0);
+  assert.ok(stick.hasPointerCapture(8));
+  ui.pointer('joystick', 'pointermove', 8, 0.16);
+  ui.step();
+  assert.ok(p.steer > 0 && p.steer < 1 && p.heading > 0);
+  assert.ok(thumb.style.transform);
+  ui.pointer('joystick', 'pointermove', 8, 0.4);
+  ui.step();
+  assert.equal(p.steer, 1);
+  ui.pointer('joystick', 'pointermove', 8, -0.8);
+  ui.step(4);
+  assert.equal(p.steer, -1);
+  assert.equal(stick.getAttribute('aria-valuenow'), '-100');
+  assert.ok(p.heading < 0);
+  ui.pointer('joystick', 'pointerup', 8);
+  const heading = p.heading;
+  ui.step(3);
+  assert.equal(p.heading, heading);
+  assert.equal(thumb.style.transform, '');
+  assert.equal(stick.getAttribute('aria-valuenow'), '0');
+});
+
+test('two thumbs steer and sustain boost independently, ignoring extra pointers', () => {
+  const ui = mobileRound(), p = ui.round().player;
+  ui.pointer('joystick', 'pointerdown', 11, -0.35);
+  ui.pointer('touchBoost', 'pointerdown', 12);
+  ui.step(3);
+  assert.ok(p.dashing && p.steer < 0);
+  assert.equal(ui.byId('boostLabel').textContent, 'Dash!');
+  assert.ok(ui.byId('touchBoost').hasPointerCapture(12));
+  ui.pointer('joystick', 'pointerdown', 13, 0.4);
+  ui.pointer('joystick', 'pointermove', 13, 0.25);
+  ui.pointer('joystick', 'pointerup', 13);
+  ui.pointer('touchBoost', 'pointerdown', 14);
+  ui.pointer('touchBoost', 'pointerup', 14);
+  ui.step(30);
+  assert.ok(p.steer < 0 && !p.dashing && p.boosting && p.speed === 15);
+  assert.equal(ui.byId('boostLabel').textContent, 'Boost');
+  ui.pointer('joystick', 'pointercancel', 11);
+  ui.step();
+  assert.ok(!p.steer && p.boosting);
+  ui.pointer('joystick', 'pointerdown', 15, 0.4);
+  ui.pointer('touchBoost', 'pointerup', 12);
+  ui.step(6);
+  assert.ok(p.steer > 0 && !p.boosting && p.speed === 10);
+  assert.match(ui.byId('boostLabel').textContent, /s$/);
+  const charge = Number(ui.byId('chargeRing').style.strokeDashoffset);
+  assert.ok(charge > 0 && charge < 100);
+  ui.pointer('joystick', 'lostpointercapture', 15);
+  ui.pointer('joystick', 'pointermove', 15, -0.4);
+  ui.step();
+  assert.equal(p.steer, 0);
+});
+
+test('a quick tap queues one dash, while a cancelled touch queues none', () => {
+  const ui = mobileRound(), p = ui.round().player;
+  for (const end of ['pointercancel', 'lostpointercapture']) {
+    ui.pointer('touchBoost', 'pointerdown', 6);
+    ui.pointer('touchBoost', end, 6);
+    ui.step();
+    assert.ok(!p.boosting && p.dashReady === 0);
+  }
+  ui.pointer('touchBoost', 'pointerdown', 7);
+  ui.pointer('touchBoost', 'pointerup', 7);
+  ui.pointer('touchBoost', 'lostpointercapture', 7);
+  ui.step(8);
+  assert.ok(p.dashing && p.speed === 22);
+  ui.step(35);
+  assert.ok(!p.boosting && p.speed === 10);
+  assert.equal(ui.cues.filter(c => c === 'dash').length, 1);
+});
+
+test('losing focus clears pointer captures, queued boosts and prior steering', () => {
+  const ui = mobileRound();
+  ui.pointer('joystick', 'pointerdown', 1, 0.4);
+  ui.pointer('touchBoost', 'pointerdown', 2);
+  ui.window.dispatch('blur');
+  assert.equal(ui.mode(), 'paused');
+  assert.ok(!ui.byId('joystick').hasPointerCapture(1));
+  assert.ok(!ui.byId('touchBoost').hasPointerCapture(2));
+  ui.click('resume');
+  ui.pointer('joystick', 'pointermove', 1, -0.4);
+  ui.step(3);
+  const p = ui.round().player;
+  assert.ok(!p.steer && !p.boosting && p.dashReady === 0);
+});
+
+test('a crash releases steering and ignores touches during the respawn countdown', () => {
+  const ui = mobileRound(), p = ui.round().player;
+  ui.step(169);
+  ui.pointer('joystick', 'pointerdown', 4, -0.4);
+  for (let i = 0; i < 170 && p.alive; i++) ui.step();
+  assert.ok(!p.alive && !ui.byId('joystick').hasPointerCapture(4));
+  assert.equal(ui.byId('thumb').style.transform, '');
+  ui.pointer('joystick', 'pointerdown', 5, 0.4);
+  ui.pointer('touchBoost', 'pointerdown', 6);
+  ui.step(80);
+  assert.ok(p.alive && !p.steer && !p.boosting);
+  ui.pointer('joystick', 'pointerdown', 7, -0.4);
+  ui.pointer('touchBoost', 'pointerdown', 8);
+  ui.step();
+  assert.ok(p.steer < 0 && p.dashing);
 });
 
 test('cutting ahead of a challenger updates the HUD and lets the player dash again', () => {
