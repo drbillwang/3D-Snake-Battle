@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05091e">
+  <title>3D Snake Battle</title>
+  <meta name="description" content="Dash past 10–20 rivals in a neon space arena. Play a three-minute Score Rush or go Endless in your desktop browser.">
+  <meta property="og:title" content="3D Snake Battle">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="Collect orbs, cut off rivals and race for first place. Play on desktop with your keyboard.">
+  <meta property="og:image" content="https://drbillwang.github.io/3D-Snake-Battle/preview.png">
+  <meta property="og:image:alt" content="A cyan snake races past neon rivals in a space arena.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="game.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="space.js"></script>
+  <script defer src="render.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body data-mode="menu">
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3zM16 8a5 5 0 0 1 0 8m3-11a9.3 9.3 0 0 1 0 14"/></symbol>
+    <symbol id="sound-off" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="music-on" viewBox="0 0 24 24"><path d="M9 17V6l11-3v11M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></symbol>
+    <symbol id="music-off" viewBox="0 0 24 24"><path d="M9 17v-5m2-7 9-2v11M3 3l18 18"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="contract" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></symbol>
+    <symbol id="pause-icon" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke-width="2.7" d="M6 4v16l14-8z"/></symbol>
+    <symbol id="help-icon" viewBox="0 0 24 24"><path d="M8 5h8c3 0 4.2 2.1 4.8 5.5l1 6c.6 3.5-2.3 4.5-4.1 2.1l-2.2-2.7h-7l-2.2 2.7c-1.8 2.4-4.7 1.4-4.1-2.1l1-6C3.8 7.1 5 5 8 5zM6.5 10.5h4m-2-2v4"/><circle cx="15" cy="11.5" r=".45"/><circle cx="17.5" cy="9" r=".45"/></symbol>
+    <symbol id="trophy" viewBox="0 0 24 24"><path d="M7 4h10v5c0 4-2.2 6-5 6s-5-2-5-6V4zM7 6H3c0 4 1 6 4.7 6M17 6h4c0 4-1 6-4.7 6M12 15v5m-4 0h8"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="restart" viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 .5 6M4 4v6h6"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z" fill="currentColor"/></symbol>
+  </svg>
+
+  <canvas id="space" aria-label="3D Snake Battle arena" data-zh-label="3D 贪吃蛇大作战竞技场"></canvas>
+  <div id="shade"></div>
+
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 52 48" aria-hidden="true" fill="currentColor" fill-rule="evenodd">
+        <path d="M6 15 18 3h24l8 8-4 9-11-1-4-5 9-1-2-3H21l-7 7 3 3h20l6 6-1 7-12 12H6l-4-7h25l8-8-3-3H13l-8-8zM40 13h6l-2.5 3z"/>
+        <path d="M7 29h19l-5 5H3zM14 3 9 8H3l5-5z" opacity=".55"/>
+      </svg>
+      <span data-zh="3D 贪吃蛇大作战">3D SNAKE BATTLE</span>
+    </div>
+    <div class="tools">
+      <div class="record" title="Best score in this mode this session" data-zh-title="本次打开游戏后，当前模式的最高分"><svg class="icon"><use href="#trophy"/></svg><span data-zh="最高分">Best</span> <strong id="best">0</strong></div>
+      <div class="languages" role="group" aria-label="Language" data-zh-label="语言">
+        <button id="english" lang="en" aria-pressed="true">English</button>
+        <button id="chinese" lang="zh-CN" aria-pressed="false">中文</button>
+      </div>
+      <button id="pause" class="iconbtn" aria-label="Pause" data-zh-label="暂停游戏" title="Pause (Esc)" hidden><svg class="icon"><use href="#pause-icon"/></svg></button>
+      <button id="music" class="iconbtn" aria-label="Music off" data-zh-label="关闭音乐" aria-pressed="true" title="Music off (N)"><svg class="icon"><use href="#music-on"/></svg></button>
+      <button id="sound" class="iconbtn" aria-label="Mute" data-zh-label="静音" title="Mute (M)"><svg class="icon"><use href="#sound-on"/></svg></button>
+      <button id="full" class="iconbtn" aria-label="Full screen" data-zh-label="全屏" title="Full screen (F)"><svg class="icon"><use href="#expand"/></svg></button>
+    </div>
+  </header>
+
+  <main id="home">
+    <section class="intro">
+      <h1 aria-label="3D Snake Battle">
+        <svg id="title" viewBox="0 0 624 232" role="img" aria-hidden="true" fill-rule="evenodd">
+          <defs>
+            <linearGradient id="ice" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".67" stop-color="#e9f5ff"/><stop offset="1" stop-color="#adccf6"/></linearGradient>
+            <linearGradient id="ion" x2="0" y2="1"><stop stop-color="#73fffb"/><stop offset=".38" stop-color="#16fbf0"/><stop offset="1" stop-color="#00b2fa"/></linearGradient>
+            <path id="s" d="M18 0H111L98 24H29v14h65l15 15v34l-17 17H0l12-24h68V65H15L0 50V18Z"/>
+            <path id="a" d="M0 104 45 0h40l43 104H96L64 26 47 67h23l9 22H38l-6 15Z"/>
+            <path id="e" d="M0 0H106L94 24H29v16h67L86 62H29v18h78l-11 24H0Z"/>
+            <path id="t" d="M0 0H108L97 25H68V104H39V25H0Z"/>
+            <g id="letters">
+              <g transform="translate(43 2) skewX(-11) scale(.7 1)">
+                <path fill="url(#ion)" d="M16 0H216V88L200 104H0V16Z"/>
+                <g transform="translate(18 17) scale(.83 .67)" fill="#061533">
+                  <path d="M0 0H85L100 15V41L89 52L100 63V88L84 104H0L10 81H71V63H24V41H71V23H0Z"/>
+                  <path transform="translate(110)" d="M0 0H86L107 21V83L86 104H0ZM29 24V80H70L78 72V32L70 24Z"/>
+                </g>
+              </g>
+              <g transform="translate(209 2) skewX(-11) scale(.7 1)" fill="url(#ice)">
+                <use href="#s"/>
+                <path transform="translate(116)" d="M0 0H30L82 60V0h28v104H81L28 43v61H0Z"/>
+                <use href="#a" x="229"/>
+                <path transform="translate(361)" d="M0 0h29v39h14L78 0h36L68 50l47 54H76L42 64H29v40H0Z"/>
+                <use href="#e" x="480"/>
+              </g>
+              <g transform="translate(23 120) skewX(-11) scale(.9 1)" fill="url(#ion)">
+                <path d="M0 0H91L106 15V40L96 51L110 63V88L94 104H0ZM29 23V41H77V23ZM29 63V81H81V63Z"/>
+                <use href="#a" x="114"/>
+                <use href="#t" x="221"/>
+                <use href="#t" x="335"/>
+                <path transform="translate(449)" d="M0 0H29V79H97L85 104H0Z"/>
+                <use href="#e" x="551"/>
+              </g>
+            </g>
+          </defs>
+          <use href="#letters" transform="translate(0 6)" opacity=".27"/>
+          <use href="#letters"/>
+        </svg>
+      </h1>
+      <div class="modes" role="group" aria-label="Game mode" data-zh-label="选择模式">
+        <button id="rush" aria-pressed="true">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m6 2 2-2m-8 8 3-4"/></svg>
+          <span data-zh="限时积分赛">Score Rush</span><small>3:00</small>
+        </button>
+        <button id="endless" aria-pressed="false">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 12C8 6 6 6 4 8c-3 3-2 9 2 9s8-10 12-10 5 6 2 9c-2 2-4 2-8-4Z"/></svg>
+          <span data-zh="无限模式">Endless</span>
+        </button>
+      </div>
+      <p class="tagline">
+        <span id="rushInfo" data-zh="抢下积分榜第一，最后 30 秒得分翻倍。">Race to first place. Double points in the final 30s.</span>
+        <span id="endlessInfo" data-zh="不限时，无限重生，挑战你的最高分。" hidden>Unlimited time and respawns. Beat your best score.</span>
+      </p>
+      <div class="actions">
+        <button class="primary" id="start"><svg class="icon"><use href="#play"/></svg><span data-zh="开始游戏">Play</span><kbd>Enter</kbd></button>
+        <button class="secondary" id="help"><svg class="icon"><use href="#help-icon"/></svg><span data-zh="玩法说明">How to play</span></button>
+      </div>
+    </section>
+    <div class="livery" role="group" aria-label="Snake color" data-zh-label="蛇身配色">
+      <span data-zh="蛇身配色">Snake color</span>
+      <button style="--swatch:#29f4ff" title="Ion Cyan" data-zh-title="离子青" aria-label="Ion Cyan" data-zh-label="离子青" aria-pressed="true"></button>
+      <button style="--swatch:#ff428f" title="Neon Pink" data-zh-title="霓虹粉" aria-label="Neon Pink" data-zh-label="霓虹粉" aria-pressed="false"></button>
+      <button style="--swatch:#ffbd32" title="Solar Gold" data-zh-title="恒星金" aria-label="Solar Gold" data-zh-label="恒星金" aria-pressed="false"></button>
+      <button style="--swatch:#8cff45" title="Aurora Green" data-zh-title="极光绿" aria-label="Aurora Green" data-zh-label="极光绿" aria-pressed="false"></button>
+      <button style="--swatch:#af78ff" title="Nebula Violet" data-zh-title="星云紫" aria-label="Nebula Violet" data-zh-label="星云紫" aria-pressed="false"></button>
+    </div>
+    <div class="keys">
+      <span><kbd>A</kbd><kbd>D</kbd><span data-zh="转向">Steer</span></span>
+      <span><kbd>Shift</kbd><span data-zh="冲刺 / 按住加速">Dash / Hold to boost</span></span>
+      <span><kbd>Esc</kbd><span data-zh="暂停">Pause</span></span>
+    </div>
+  </main>
+
+  <div id="hud" hidden>
+    <div class="stats">
+      <div class="score"><span data-zh="得分">Score</span><b id="score">0</b></div>
+      <div><span data-zh="长度">Length</span> <b id="length">20</b></div><div><span data-zh="淘汰">KOs</span> <b id="kills">0</b></div>
+    </div>
+    <div id="labels"></div>
+    <div id="rushHud" hidden>
+      <div class="raceLine"><b id="clock">3:00</b><span id="double" hidden>×2</span><b id="place"></b></div>
+      <div id="gap"></div>
+    </div>
+    <div id="combo" hidden>
+      <div><span data-zh="连吃">Streak</span> <b id="comboCount"></b><span id="bonus"></span></div>
+      <div class="meter"><i id="countdown"></i></div>
+    </div>
+    <div id="warning" hidden><span data-zh="⚠ 接近边界，请转向">⚠ Arena edge ahead. Turn now!</span></div>
+    <div id="respawn" role="status" hidden>
+      <span id="crashReason"></span>
+      <b id="respawnTime" aria-live="off"></b>
+    </div>
+    <div id="notice" role="status"></div>
+    <div class="pace">
+      <div><svg class="icon"><use href="#bolt"/></svg><b id="speed">10.0</b> m/s</div>
+      <div class="meter"><i id="bar"></i></div>
+      <span><kbd>Shift</kbd> <em id="dashState">Dash ready</em></span>
+    </div>
+    <div class="radar">
+      <canvas width="336" height="336" id="map" aria-label="Arena map aligned with your heading" data-zh-label="跟随朝向旋转的竞技场地图"></canvas>
+      <div class="population"><span data-zh="在场对手">Rivals in play</span> <b id="rivalCount"></b></div>
+    </div>
+  </div>
+
+  <dialog id="how">
+    <button class="iconbtn dismiss" aria-label="Close instructions" data-zh-label="关闭说明"><svg class="icon"><use href="#close"/></svg></button>
+    <h2><span data-zh="玩法说明">How to play</span></h2>
+    <p><span data-zh="每局随机生成 10～20 条电脑蛇，出生位置也会变化。你的蛇会自动前进，镜头跟随转向，重生次数不限。开局先直行吃完 7 颗彩球，前 3 秒这条路是安全的。">Race 10–20 rivals for orbs with unlimited respawns. Each round starts with a random number of rivals in new positions. You move automatically, and the camera follows your turns. Stay straight for the first seven orbs. The lane is clear for three seconds.</span></p>
+    <div class="controls">
+      <div><span data-zh="向左 / 向右转">Steer left / right</span><kbd>A</kbd><kbd>D</kbd> <span data-zh="或">or</span> <kbd>←</kbd><kbd>→</kbd></div>
+      <div><span data-zh="点按冲刺 / 按住加速">Tap to dash / Hold to boost</span><kbd>Shift</kbd> <span data-zh="或">or</span> <kbd><span data-zh="空格">Space</span></kbd></div>
+      <div><span data-zh="暂停 / 继续">Pause / Resume</span><kbd>Esc</kbd> <span data-zh="或">or</span> <kbd>P</kbd></div>
+      <div><span data-zh="重开一局">New game</span><kbd>R</kbd></div>
+      <div><span data-zh="音乐 / 全部声音">Music / All sound</span><kbd>N</kbd> / <kbd>M</kbd></div>
+    </div>
+    <ul>
+      <li><span data-zh="限时积分赛中，3 分钟内得分最高者获胜，最后 30 秒所有得分翻倍。对手靠吃球和淘汰得分，重生后保留成绩。同分时先比淘汰数。无限模式没有倒计时。">Score Rush lasts 3 minutes. Highest score wins, with KOs breaking ties. All points double in the last 30 seconds. Rivals score for orbs and KOs and keep their points on respawn. Endless has no time limit.</span></li>
+      <li><span data-zh="每颗彩球加 10 分、长 1 节。间隔不超过 1.25 秒，每连吃 5 颗再得 25 分。">Each orb adds 10 points and one segment. Keep pickups within 1.25 seconds of each other to earn 25 extra points every five orbs.</span></li>
+      <li><span data-zh="冲刺冷却 2.5 秒，期间仍可按住加速。贴近对手后安全脱身可得 50 分，淘汰对手可得 100 分，都会刷新冲刺。">Dash recharges in 2.5 seconds. You can still boost while it recharges. A near miss (+50) or a knockout (+100) resets the cooldown.</span></li>
+      <li><span data-zh="带有「截击」标记的蛇正在抢你的路线。抢先冲过去，或松开加速转弯避让。">A rival marked CUT-OFF is trying to cross your path. Dash ahead or release boost and turn away.</span></li>
+      <li><span data-zh="撞到自己、其他蛇或边界后，约 1.2 秒就会以 20 节重生。得分和淘汰数保留，当前连吃中断。迎头相撞时双方都会掉落彩球。">Hit yourself, a rival or the edge and you’ll respawn with 20 segments in about 1.2 seconds. You keep your score and KOs but lose your streak. A head-on crash makes both snakes drop orbs.</span></li>
+      <li><span data-zh="你每节蛇身都会留下一颗彩球。对手保留长度，继续抢食。沿小地图上的金点找回剩下的彩球。">Each segment leaves an orb behind. Rivals keep their length and can eat your orbs. Follow the gold dots on the map to collect what’s left.</span></li>
+      <li><span data-zh="让对手撞上你的蛇身，再去吃它留下的一串彩球。对手约 3～5 秒后会从新位置重新入场。">Make a rival hit your body, then circle back for the orbs it drops. Rivals rejoin in a new spot after 3 to 5 seconds.</span></li>
+    </ul>
+    <button class="primary wide" id="understood"><span data-zh="知道了">Got it</span></button>
+  </dialog>
+
+  <dialog id="results">
+    <div id="statusline">3D SNAKE BATTLE</div><h2 id="resultTitle"></h2>
+    <p id="reason"></p>
+    <div id="summary">
+      <div><span data-zh="得分">Score</span><b id="total"></b></div><div><span data-zh="长度">Length</span><b id="size"></b></div><div><span data-zh="淘汰">KOs</span><b id="out"></b></div>
+    </div>
+    <div class="highlights"><span data-zh="最长连吃">Best streak</span> <b id="bestChain"></b> <i></i> <span data-zh="擦身脱险">Near misses</span> <b id="passes"></b></div>
+    <ol id="leaders" hidden></ol>
+    <div class="result-actions">
+      <button class="primary" id="resume"><svg class="icon"><use href="#play"/></svg><span data-zh="继续游戏">Resume</span><kbd>Esc</kbd></button>
+      <button class="secondary" id="again"><svg class="icon"><use href="#restart"/></svg><span id="againLabel">New game</span><kbd id="againKey">R</kbd></button>
+      <button class="secondary" id="back"><span data-zh="返回主菜单">Main menu</span></button>
+    </div>
+  </dialog>
+  <p id="message" role="alert" hidden></p>
+  <noscript>Open this game in a desktop browser with JavaScript and WebGL 2.</noscript>
+</body>
+</html>
