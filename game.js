@@ -34,7 +34,8 @@
       id, name, color, x, z, heading, radius: RADIUS, body, trail, progress: 0,
       alive: true, score: 0, kills: 0, speed, cruise: speed, boosting: false,
       steer: 0, nextThink: 0, boostUntil: 0, reason: '',
-      attacking: false, attackReady: 0, cut: null,
+      attacking: false, attackReady: 0, cut: null, prey: 0,
+      gaps: [], closeTo: [], nextGraze: [],
       dashUntil: 0, dashReady: 0, dashing: false, boostHeld: false,
       chain: 0, chainUntil: 0, bestChain: 0, grazes: 0
     };
@@ -71,8 +72,22 @@
     followTrail(s);
   }
 
-  // Only one rival at a time breaks off from foraging. Favor a flank
-  // already in view, and leave breathing room after each pass.
+  // Shuffle a guaranteed mix, then roll the remaining slots independently.
+  // The opening interceptor always has a hunter's play style.
+  function assignRoles(world, opener) {
+    opener.role = 'hunter';
+    const roles = ['runner', 'runner', 'scavenger', 'scavenger', 'hunter', 'hunter'];
+    while (roles.length < world.snakes.length - 2) {
+      const roll = world.random();
+      roles.push(roll < .45 ? 'runner' : roll < .75 ? 'scavenger' : 'hunter');
+    }
+    for (const s of world.snakes) {
+      if (s === world.player || s === opener) continue;
+      s.role = roles.splice(Math.floor(world.random() * roles.length), 1)[0];
+    }
+  }
+
+  // At most one hunter targets the player. Others compete with each other.
   function pickChallenger(world, dx, dz) {
     const p = world.player;
     world.nextChallenge = world.time + 0.45;
@@ -83,7 +98,7 @@
       const x = s.x - p.x, z = s.z - p.z;
       if (x * x + z * z < 18 ** 2) close++;
       const ahead = x * dx + z * dz, side = Math.abs(z * dx - x * dz);
-      if (s.attackReady > world.time || ahead < -12) continue;
+      if (s.role !== 'hunter' || s.prey || s.attackReady > world.time || ahead < -12) continue;
       const cost = Math.hypot(ahead - 16, side - 11);
       if (cost < best) { best = cost; challenger = s; }
     }
@@ -92,24 +107,46 @@
     challenger.attackUntil = world.time + 4.5;
   }
 
+  function huntRival(world, s) {
+    // Prefer a nearby high scorer whose path can be crossed from the side.
+    let best = 26;
+    for (const other of world.snakes) {
+      if (!other.id || other === s || !other.alive || dist2(s, other) > 32 ** 2) continue;
+      const x = other.x + Math.sin(other.heading) * 12 - s.x;
+      const z = other.z - Math.cos(other.heading) * 12 - s.z;
+      const forward = x * Math.sin(s.heading) - z * Math.cos(s.heading);
+      if (forward < -3) continue;
+      const cost = Math.hypot(x, z) - Math.min(8, other.score / 600) - Math.min(4, other.chain);
+      if (cost >= best || world.snakes.some(h => h.alive && h.prey === other.id)) continue;
+      best = cost;
+      s.prey = other.id;
+    }
+    if (s.prey) s.attackUntil = world.time + 3.2;
+  }
+
   function intercept(world, s) {
-    const p = world.player;
-    if (!p.alive) return null;
-    const dx = Math.sin(p.heading), dz = -Math.cos(p.heading);
-    if (world.time >= world.nextChallenge) pickChallenger(world, dx, dz);
-    if (!s.attacking) return null;
-    if (world.time < OPENING_TIME) return world.approach;
-    world.nextChallenge = world.time + 1.7;
-    if (world.time >= s.attackUntil || (s.cut && dist2(s, s.cut) < 3 ** 2)) {
+    if (s.role !== 'hunter') return null;
+    const player = world.player;
+    if (player.alive && world.time >= world.nextChallenge) {
+      pickChallenger(world, Math.sin(player.heading), -Math.cos(player.heading));
+    }
+    if (world.time < OPENING_TIME) return s.attacking ? world.approach : null;
+    if (s.attacking) world.nextChallenge = world.time + 1.7;
+    else if (!s.prey && world.time >= s.attackReady) huntRival(world, s);
+    if (!s.attacking && !s.prey) return null;
+    const p = s.attacking ? player : world.snakes[s.prey];
+    if (!p?.alive || world.time >= s.attackUntil || (s.cut && dist2(s, s.cut) < 3 ** 2)) {
+      s.attackReady = world.time + (s.attacking ? 9 : 2 + 2 * world.random());
       s.attacking = false;
+      s.prey = 0;
       s.cut = null;
-      s.attackReady = world.time + 9;
       return null;
     }
     if (s.cut) return s.cut;
 
     // Accelerate alongside, then commit to a fixed crossing. A quick turn
     // or dash can beat the rival to that point and force it to evade.
+    const dx = Math.sin(p.heading), dz = -Math.cos(p.heading);
     const x = s.x - p.x, z = s.z - p.z;
     const ahead = x * dx + z * dz, side = z * dx - x * dz;
     const lead = Math.min(25, Math.min(p.speed, BOOST_SPEED) * (0.8 + Math.abs(side) / BOOST_SPEED));
@@ -127,16 +164,23 @@
     // Favor reachable food in front. A pellet just outside the turn circle
     // behind the head is usually a worse choice than one farther ahead.
     const dx = Math.sin(s.heading), dz = -Math.cos(s.heading);
+    const runner = s.role === 'runner', scavenger = s.role === 'scavenger';
     let target = { x: 0, z: 0 }, best = Infinity;
     for (const f of world.foods) {
       const x = f.x - s.x, z = f.z - s.z;
       const d = Math.sqrt(x * x + z * z);
       const forward = x * dx + z * dz, across = x * dz - z * dx;
       if (d * d < 2 * (s.speed / TURN_RATE) * Math.abs(across) - 4) continue;
-      const cost = d + (d - forward) * 1.8;
+      // Runners keep a straight chain. Scavengers will detour to a fallen
+      // snake's trail, then follow the remaining drops as they are eaten.
+      const detour = f.drop && d < 32 ? (scavenger ? 15 : runner ? 3 : 5) : 0;
+      const cost = d + (d - forward) * (runner ? 1.35 : 1.8) - detour;
       if (cost < best) { best = cost; target = f; }
     }
-    if (world.time >= s.boostUntil && best > 6 && world.random() < 0.075) {
+    if (runner || scavenger) {
+      const straight = (target.x - s.x) * dx + (target.z - s.z) * dz;
+      if (straight > (runner ? 3 : target.drop ? 4 : 8)) s.boostUntil = world.time + .24;
+    } else if (world.time >= s.boostUntil && best > 6 && world.random() < 0.075) {
       s.boostUntil = world.time + 0.5 + world.random() * 0.7;
     }
     return target;
@@ -147,7 +191,7 @@
     const target = route || forage(world, s);
     s.boosting = world.time >= OPENING_TIME && (!!route || world.time < s.boostUntil);
     const goal = Math.atan2(target.x - s.x, s.z - target.z);
-    const aim = clamp(angleDiff(goal - s.heading) / (0.24 * TURN_RATE), -1, 1);
+    const aim = clamp(angleDiff(goal - s.heading) / (.24 * TURN_RATE), -1, 1);
     const nearby = [];
     for (const other of world.snakes) {
       if (!other.alive) continue;
@@ -155,9 +199,9 @@
         const p = other.body[i];
         if (dist2(s, p) < 23 * 23) nearby.push(p);
       }
-      // A committed cutter dodges the visible player instead of anticipating
+      // A committed cutter dodges its visible target instead of anticipating
       // a dash. Other encounters get half a second of extra clearance.
-      if (s.cut && other === world.player) continue;
+      if (s.cut && (s.attacking ? other === world.player : other.id === s.prey)) continue;
       if (other !== s && dist2(s, other) < 28 * 28) {
         for (let k = 1; k <= 3; k++) {
           const offset = k * 0.16 * other.speed;
@@ -169,6 +213,9 @@
 
     // Test a few short arcs, then continue straight. An imminent crash is
     // always costlier than missing a pellet or turning away from the goal.
+    const canDash = !route && s.boosting && world.time >= s.dashReady &&
+      (s.role === 'runner' || target.drop) && Math.abs(aim) < .32;
+    const buffer = route ? 3 : 2.15;
     const stride = Math.max(s.speed, s.boosting ? BOOST_SPEED : 0) * 0.16;
     let bestCost = Infinity, bestTurn = 0;
     for (const turn of [aim, 0, -0.5, 0.5, -1, 1]) {
@@ -183,14 +230,15 @@
           const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
           if (d2 < 16) clearance = Math.min(clearance, Math.sqrt(d2) - RADIUS);
         }
-        if (clearance < 3) cost += (3 - clearance) ** 2 * (9 - k) * 0.12;
+        if (clearance < buffer) cost += (buffer - clearance) ** 2 * (9 - k) * 0.12;
         if (clearance < 1) cost += 10 * (9 - k);
         if (cost >= bestCost) break;
       }
       if (cost < bestCost) { bestCost = cost; bestTurn = turn; }
     }
     s.steer = bestTurn;
-    s.nextThink = world.time + 0.12 + 0.09 * world.random();
+    if (canDash && bestCost < .08 && Math.abs(bestTurn) < .32) world.dash(s);
+    s.nextThink = world.time + (route ? .12 : .09) + .09 * world.random();
   }
 
   class World {
@@ -231,6 +279,7 @@
         for (const sign of [-1, 1]) this.addFood(sign * i * 1.45, 7.6 - i * 2.7);
       }
       this.replenish();
+      assignRoles(this, opener);
     }
 
     get remaining() {
@@ -303,8 +352,8 @@
       // No free lane this tick. Keep the arena moving and try again next tick.
     }
 
-    addFood(x, z, color = COLORS[Math.floor(this.random() * COLORS.length)], fromPlayer = false) {
-      this.foods.push({ x, z, color, value: 10, fromPlayer });
+    addFood(x, z, color = COLORS[Math.floor(this.random() * COLORS.length)], fromPlayer = false, drop = false) {
+      this.foods.push({ x, z, color, value: 10, fromPlayer, drop });
     }
 
     replenish() {
@@ -325,12 +374,16 @@
         if (!other.alive) continue;
         // The head always overlaps its neck. Other parts, including its
         // own tail, are lethal. Only a head can initiate a collision.
+        let gap = Infinity;
         for (let i = s === other ? 3 : 0; i < other.body.length; i++) {
-          if (dist2(s, other.body[i]) > (s.radius + other.radius) ** 2) continue;
+          const d = dist2(s, other.body[i]);
+          if (d < gap) gap = d;
+          if (d > (s.radius + other.radius) ** 2) continue;
           if (s === other) return { reason: '撞到自己的身体', reasonEn: 'You hit your own body.' };
           if (i === 0) return { reason: '与 ' + other.name + ' 迎头相撞', reasonEn: 'Head-on collision with ' + other.name + '.' };
           return { reason: '撞到 ' + other.name, reasonEn: 'You ran into ' + other.name + '.', killer: other };
         }
+        s.gaps[other.id] = gap;
       }
       return null;
     }
@@ -348,17 +401,14 @@
         followTrail(s, s.body.length - 1);
         s.trail.push({ ...s.trail[s.trail.length - 1] });
         this.events.push({ type: 'eat', id: s.id, ...f, value });
-        if (s === this.player) {
-          s.chain++;
-          s.chainUntil = this.time + CHAIN_TIME;
-          s.bestChain = Math.max(s.chain, s.bestChain);
-          if (s.chain % 5 === 0) this.reward('chain', 25);
-        }
+        s.chain++;
+        s.chainUntil = this.time + CHAIN_TIME;
+        s.bestChain = Math.max(s.chain, s.bestChain);
+        if (s.chain % 5 === 0) this.reward(s, 'chain', 25);
       }
     }
 
-    reward(type, points, rival) {
-      const p = this.player;
+    reward(p, type, points, rival) {
       points *= this.multiplier;
       p.score += points;
       if (type !== 'chain') p.dashReady = p.dashUntil;
@@ -368,23 +418,22 @@
 
     // A close approach becomes a dodge only after BOTH snakes get clear.
     // Separate entry and exit radii prevent repeated awards along one flank.
-    closePasses() {
-      const p = this.player;
+    closePasses(p) {
       let nearest = 12 ** 2;
       for (const other of this.snakes) {
         if (other === p || !other.alive) continue;
-        let gap = Infinity;
-        for (const part of other.body) gap = Math.min(gap, dist2(p, part));
+        // Reuse the collision scan instead of walking every body again.
+        const gap = p.gaps[other.id];
         nearest = Math.min(nearest, gap);
-        if (gap <= 2.5 ** 2 && this.time >= (other.nextGraze || 0)) other.close = true;
-        if (other.close && gap >= 3.6 ** 2) {
-          other.close = false;
-          other.nextGraze = this.time + 1.25;
+        if (gap <= 2.5 ** 2 && this.time >= (p.nextGraze[other.id] || 0)) p.closeTo[other.id] = true;
+        if (p.closeTo[other.id] && gap >= 3.6 ** 2) {
+          p.closeTo[other.id] = false;
+          p.nextGraze[other.id] = this.time + 1.25;
           p.grazes++;
-          this.reward('graze', 50, other);
+          this.reward(p, 'graze', 50, other);
         }
       }
-      this.pressure = clamp((12 - Math.sqrt(nearest)) / 9, 0, 1);
+      if (p === this.player) this.pressure = clamp((12 - Math.sqrt(nearest)) / 9, 0, 1);
     }
 
     die(s, { reason, reasonEn, killer }) {
@@ -397,22 +446,20 @@
       this.events.push({ type: 'death', id: s.id, x: s.x, z: s.z, color: s.color, reason });
       if (killer) {
         killer.kills++;
-        if (killer === this.player) this.reward('kill', 100, s);
-        else {
-          const points = 100 * this.multiplier;
-          killer.score += points;
-          this.events.push({ type: 'kill', id: killer.id, victim: s.id, points, x: s.x, z: s.z, color: s.color });
+        this.reward(killer, 'kill', 100, s);
+      }
+      for (const other of this.snakes) {
+        other.closeTo[s.id] = false;
+        if (player && other.attacking) {
+          other.nextThink = 0;
+          other.attacking = false;
+          other.cut = null;
         }
       }
       if (player) {
         s.chain = s.chainUntil = s.steer = s.speed = 0;
         s.boostHeld = s.boosting = s.dashing = false;
         this.pressure = 0;
-        for (const rival of this.snakes) {
-          if (rival.attacking) rival.nextThink = 0;
-          rival.attacking = rival.close = false;
-          rival.cut = null;
-        }
       }
       // Return every player segment to the arena. Only rival drops are capped.
       const count = player ? s.body.length : Math.min(72, s.body.length);
@@ -422,8 +469,15 @@
         const x = p.x + (this.random() - 0.5) * spread;
         const z = p.z + (this.random() - 0.5) * spread;
         const scale = Math.min(1, (this.radius - 1.3) / Math.sqrt(x * x + z * z));
-        this.addFood(x * scale, z * scale, undefined, player);
+        this.addFood(x * scale, z * scale, undefined, player, true);
       }
+    }
+
+    dash(s) {
+      if (this.time < s.dashReady || this.time < s.dashUntil) return;
+      s.dashUntil = this.time + DASH_TIME;
+      s.dashReady = this.time + DASH_COOLDOWN;
+      this.events.push({ type: 'dash', id: s.id, x: s.x, z: s.z, color: s.color });
     }
 
     controlPlayer(steer, boost) {
@@ -431,11 +485,7 @@
       p.steer = clamp(steer, -1, 1);
       if (boost && !p.boostHeld) {
         this.events.push({ type: 'boost', id: p.id, x: p.x, z: p.z, color: p.color });
-        if (this.time >= p.dashReady && this.time >= p.dashUntil) {
-          p.dashUntil = this.time + DASH_TIME;
-          p.dashReady = this.time + DASH_COOLDOWN;
-          this.events.push({ type: 'dash', id: p.id, x: p.x, z: p.z, color: p.color });
-        }
+        this.dash(p);
       }
       p.boostHeld = !!boost;
       p.dashing = this.time < p.dashUntil;
@@ -459,15 +509,21 @@
           if (!replacement) { s.respawnAt = this.time + 0.5; continue; }
           replacement.score = s.score;
           replacement.kills = s.kills;
+          replacement.role = s.role;
+          replacement.grazes = s.grazes;
+          replacement.bestChain = s.bestChain;
           this.snakes[i] = s = replacement;
         }
-        if (s.alive && this.time >= s.nextThink) chooseSteering(this, s);
+        if (!s.alive) continue;
+        if (this.time > s.chainUntil) s.chain = 0;
+        if (this.time >= s.nextThink) chooseSteering(this, s);
+        s.dashing = this.time < s.dashUntil;
       }
       for (const s of this.snakes) if (s.alive) move(s, dt);
       for (const s of this.snakes) if (s.alive) s.crash = this.collision(s);
       for (const s of this.snakes) if (s.alive && !s.crash) this.eat(s);
       for (const s of this.snakes) if (s.alive && s.crash) this.die(s, s.crash);
-      if (p.alive) this.closePasses();
+      for (const s of this.snakes) if (s.alive) this.closePasses(s);
       this.replenish();
       if (!p.alive && !this.finished && this.time + 1e-9 >= p.respawnAt) this.respawnPlayer();
     }

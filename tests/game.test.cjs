@@ -137,7 +137,7 @@ test('a rival body hit costs the player their length and chain, preserving total
   const rival = w.snakes[1];
   const totals = { score: 385, kills: 2, bestChain: 9, grazes: 1, color: '#c921be' };
   Object.assign(w.player, totals, { chain: 4, chainUntil: w.time + 2 });
-  rival.close = true; // Separation by respawn is not a successful dodge.
+  w.player.closeTo[rival.id] = true; // Separation by respawn is not a successful dodge.
   w.step(DT);
   assert.equal(w.player.alive, false);
   assert.ok(w.player.reason.includes(w.snakes[1].name));
@@ -325,16 +325,16 @@ test('a dash can turn the same crossing into a counter-kill in either scoring ph
   }
 });
 
-test('rush doubles pellets for both sides and the player chain and near-miss bonuses', () => {
+test('rush doubles pellets and chain bonuses for both sides and the player near-miss bonus', () => {
   for (const [time, factor] of [[5, 1], [151, 2]]) {
     const w = duel(1.8, 32, Math.PI, 'rush');
     w.time = time;
     const [player, rival] = w.snakes;
     for (let i = 0; i < 5; i++) w.addFood(player.x, player.z);
-    w.addFood(rival.x, rival.z);
+    for (let i = 0; i < 5; i++) w.addFood(rival.x, rival.z);
     w.step(DT);
     assert.equal(player.score, (5 * 10 + 25) * factor);
-    assert.equal(rival.score, 10 * factor);
+    assert.equal(rival.score, (5 * 10 + 25) * factor);
     assert.equal(player.body.length, 25);
     // A pass is paid only when the rival's entire tail has gone by.
     advance(w, 90);
@@ -412,12 +412,14 @@ test('grazing a rival pays once on separation and immediately recharges dash', (
   const previousReady = p.dashReady;
   assert.equal(p.score,0);
   assert.equal(w.pressure,1);
-  let passes=0;
+  const passes=[];
   for(let i=0;i<82;i++) {
     w.step(DT);
-    passes += w.events.filter(e=>e.type==='graze').length;
+    for (const e of w.events) if (e.type === 'graze') passes.push(e.id);
   }
-  assert.equal(passes,1);
+  assert.deepEqual(passes.sort(), [0,1]);
+  assert.equal(w.snakes[1].score,50);
+  assert.equal(w.snakes[1].grazes,1);
   assert.ok(p.alive && w.snakes[1].alive);
   assert.equal(p.score,50);
   assert.equal(p.grazes,1);

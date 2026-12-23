@@ -129,6 +129,12 @@
     return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
   }
 
+  function roleName(snake) {
+    if (snake.role === 'hunter') return t('Hunter','猎手');
+    if (snake.role === 'runner') return t('Runner','连吃');
+    return t('Scavenger','拾荒');
+  }
+
   function leaderboard(order) {
     const list = $('leaders');
     list.replaceChildren();
@@ -136,7 +142,8 @@
       if (index >= 3 && snake !== world.player) continue;
       const row = document.createElement('li');
       const name = document.createElement('span'), points = document.createElement('b');
-      name.textContent = '#' + (index+1) + '  ' + (snake === world.player ? t('YOU','你') : snake.name);
+      name.textContent = '#' + (index+1) + '  ' + (snake === world.player ?
+        t('YOU','你') : snake.name + ' · ' + roleName(snake));
       name.style.color = snake.color;
       points.textContent = snake.score;
       row.append(name,points);
@@ -624,6 +631,9 @@
       const tag = labels[s.id], pt = renderer.project(s.x, 1.95, s.z);
       tag.hidden = !s.alive || !pt || pt.d > 47 || pt.x < .035 || pt.x > .965 || pt.y < .18 || pt.y > .86;
       if (!tag.hidden) {
+        const detail = pt.d < 30 && !s.attacking ? ' · ' + roleName(s) : '';
+        const name = s.name + detail;
+        if (tag.textContent !== name) tag.textContent = name;
         tag.classList.toggle('intercept',!!s.attacking);
         tag.style.left = pt.x*100 + '%';
         tag.style.top = pt.y*100 + '%';

@@ -7,6 +7,72 @@ const { World } = globalThis.SpaceGame;
 const dt = 1 / 60;
 const threats = w => w.snakes.filter(s => s.alive && s.attacking);
 
+test('both modes shuffle all three roles, with a hunter opening and repeatable seeds', () => {
+  const assignments = new Set();
+  for (const mode of ['rush','endless']) {
+    for (let seed = 0; seed < 20; seed++) {
+      const w = new World(seed, mode);
+      const roles = w.snakes.slice(1).map(s => s.role);
+      assert.deepEqual(new Set(roles), new Set(['runner','hunter','scavenger']));
+      assert.equal(threats(w)[0].role, 'hunter');
+      assert.deepEqual(roles, new World(seed, mode).snakes.slice(1).map(s => s.role));
+      assignments.add(roles[0]);
+    }
+  }
+  assert.equal(assignments.size, 3);
+});
+
+// A clear lane well away from the player, with the bot facing north.
+function lane(role) {
+  const w = new World(42,'rush');
+  w.time = 10;
+  w.nextChallenge = Infinity;
+  w.snakes.length = 2;
+  w.foods.length = 0;
+  w.replenish = () => {};
+  const s = w.snakes[1];
+  Object.assign(s, { x:40, z:0, heading:0, role, attacking:false, cut:null });
+  for (const path of [s.body, s.trail]) {
+    path.forEach((p,i) => Object.assign(p, {x:s.x, z:i*SpaceGame.SPACING}));
+  }
+  return w;
+}
+
+test('a runner prefers a clean chain and a scavenger turns toward dropped orbs', () => {
+  for (const role of ['runner','scavenger']) {
+    const w = lane(role);
+    for (const z of [-5,-7,-9,-11]) w.addFood(40,z);
+    w.addFood(45,-7,'#f00',false,true);
+    w.step(dt);
+    const s = w.snakes[1];
+    if (role === 'runner') {
+      assert.equal(s.steer, 0);
+      assert.ok(s.dashing);
+      for (let i=0; i<45; i++) w.step(dt);
+      assert.ok(s.bestChain >= 4);
+    } else {
+      assert.ok(s.steer > .5);
+      assert.ok(!s.dashing);
+    }
+  }
+});
+
+test('a hunter can cut off a rival while the player is waiting to respawn', () => {
+  const w = lane('hunter');
+  const target = new World(43).snakes[2];
+  Object.assign(target, {x:30, z:-10, heading:Math.PI/2, nextThink:Infinity, attacking:false});
+  for (const path of [target.body,target.trail]) {
+    path.forEach((p,i) => Object.assign(p,{x:target.x-i*SpaceGame.SPACING,z:target.z}));
+  }
+  w.snakes.push(target);
+  w.player.alive = false;
+  w.player.respawnAt = 11;
+  w.step(dt);
+  const hunter = w.snakes[1];
+  assert.equal(hunter.prey,target.id);
+  assert.ok(hunter.boosting && hunter.cut && !hunter.attacking);
+});
+
 test('both modes sample every rival count from 10 through 20, excluding the player', () => {
   for (const mode of ['endless', 'rush']) {
     const frequencies = Array(11).fill(0);
@@ -95,10 +161,12 @@ test('boosting after the opening pickups can defeat an actively steering interce
 test('challenges are staggered and leave breathing room between attempts', () => {
   const w = new World(42);
   let rest = 0, attempts = 1, attacking = true;
-  for (let i = 0; i < 900; i++) {
+  // Hunters may be busy fighting each other for the first several passes.
+  for (let i = 0; i < 3600; i++) {
     w.step(dt);
     const active = threats(w);
     assert.ok(active.length <= 1);
+    assert.ok(active.every(s => s.role === 'hunter' && !s.prey));
     if (!active.length) rest += dt;
     else if (!attacking) {
       assert.ok(rest > 1);
@@ -146,6 +214,7 @@ test('the final rival keeps its place and score in a full arena through death an
       assert.equal(w.snakes.length, roster.length);
     }
     const returned = w.snakes[rival.id];
+    assert.equal(returned.role, rival.role);
     assert.ok(returned.alive && returned.score >= 1000 && returned.kills === 3);
     assert.deepEqual(w.snakes.map(s => s.id), roster);
     assert.equal(w.standings()[0], returned);

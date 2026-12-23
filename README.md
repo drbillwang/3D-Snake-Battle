@@ -21,7 +21,8 @@ Your snake moves automatically. Each round starts with 10–20 randomly placed r
 - A near miss earns 50 points and a knockout earns 100. Both reset the 2.5-second dash cooldown.
 - You have unlimited lives. Hit your own body, another snake or the edge and you’ll respawn with 20 segments after about 1.2 seconds. Your score and KOs carry over. The current streak resets.
 - Each segment drops one orb. Gold dots on the map show what’s left to collect. Rivals keep their length and can grab the orbs while you respawn. In a head-on crash, both snakes drop orbs and respawn separately.
-- Rivals score for orbs and knockouts. When a rival crashes it drops up to 72 orbs and usually rejoins after 3 to 5 seconds with 15 to 22 segments. Its name, color, score and KOs carry over.
+- Every round mixes **Runners** who sprint for chains, **Scavengers** who chase crash trails, and **Hunters** who cut off you or other rivals. Nearby name tags show roles.
+- Rivals earn the same points for orbs, chains, near misses and knockouts as you do. When a rival crashes it drops up to 72 orbs and usually rejoins after 3 to 5 seconds with 15 to 22 segments. Its name, role, color, score and KOs carry over.
 - Press Esc or P to pause, R to start a fresh arena with zero points, N to toggle music, M to mute all audio and F for full screen.
 
 ## 中文说明
@@ -51,7 +52,9 @@ Your snake moves automatically. Each round starts with 10–20 randomly placed r
 
 两种模式每局都会随机生成 10～20 条电脑蛇，加上你共 11～21 条。对手的出生点和朝向随机，开场直行路线预留了 3 秒空间。小地图下方显示在场对手数和本局对手总数。比如「18 / 20」表示还有 2 条对手蛇正在等待重生。
 
-对手也靠吃球和淘汰得分，撞毁后会留下最多 72 颗彩球，约 3～5 秒后在空旷处以 15～22 节重新入场，名字、颜色、得分和淘汰数保留。
+每局都会随机分配三种打法。**连吃**会沿着彩球冲刺抢分，**拾荒**会绕路争抢撞毁后掉落的彩球，**猎手**会截击你和其他电脑蛇。同一时间最多一名猎手主动截击你。靠近对手就能看到打法。
+
+对手和你一样靠吃球、连吃、擦身脱险和淘汰得分。撞毁后会留下最多 72 颗彩球，约 3～5 秒后在空旷处以 15～22 节重新入场，名字、打法、颜色、得分和淘汰数保留。
 
 ![冲刺躲避截击时的第三人称视角，离线渲染预览，未叠加界面](preview.png)
 

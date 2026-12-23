@@ -13,11 +13,11 @@
   <meta property="og:image:alt" content="A cyan snake races past neon rivals in a space arena.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css?v=audio1">
-  <script defer src="game.js"></script>
+  <script defer src="game.js?v=rivals1"></script>
   <script defer src="audio.js?v=audio1"></script>
   <script defer src="space.js"></script>
   <script defer src="render.js"></script>
-  <script defer src="app.js?v=audio1"></script>
+  <script defer src="app.js?v=rivals1"></script>
 </head>
 <body data-mode="menu">
   <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -200,7 +200,8 @@
       <div><span data-zh="音乐 / 全部声音">Music / All sound</span><kbd>N</kbd> / <kbd>M</kbd></div>
     </div>
     <ul>
-      <li><span data-zh="限时积分赛中，3 分钟内得分最高者获胜，最后 30 秒所有得分翻倍。对手靠吃球和淘汰得分，重生后保留成绩。同分时先比淘汰数。无限模式没有倒计时。">Score Rush lasts 3 minutes. Highest score wins, with KOs breaking ties. All points double in the last 30 seconds. Rivals score for orbs and KOs and keep their points on respawn. Endless has no time limit.</span></li>
+      <li><span data-zh="限时积分赛中，3 分钟内得分最高者获胜，最后 30 秒所有得分翻倍。同分时先比淘汰数。无限模式没有倒计时。">Score Rush lasts 3 minutes. Highest score wins, with KOs breaking ties. All points double in the final 30 seconds. Endless has no time limit.</span></li>
+      <li><span data-zh="每局随机分配打法。「连吃」会冲刺抢球，「拾荒」会争抢撞毁后掉落的彩球，「猎手」会截击你和其他对手。大家按相同规则得分，重生保留积分。">Rivals take on new roles each round. Runners dash to chain orbs, Scavengers race for crash trails, and Hunters cut off you and other rivals. Everyone scores by the same rules and keeps their points on respawn.</span></li>
       <li><span data-zh="每颗彩球加 10 分、长 1 节。间隔不超过 1.25 秒，每连吃 5 颗再得 25 分。">Each orb adds 10 points and one segment. Keep pickups within 1.25 seconds of each other to earn 25 extra points every five orbs.</span></li>
       <li><span data-zh="冲刺冷却 2.5 秒，期间仍可按住加速。贴近对手后安全脱身可得 50 分，淘汰对手可得 100 分，都会刷新冲刺。">Dash recharges in 2.5 seconds. You can still boost while it recharges. A near miss (+50) or a knockout (+100) resets the cooldown.</span></li>
       <li><span data-zh="带有「截击」标记的蛇正在抢你的路线。抢先冲过去，或松开加速转弯避让。">A rival marked CUT-OFF is trying to cross your path. Dash ahead or release boost and turn away.</span></li>
